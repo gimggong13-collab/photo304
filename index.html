@@ -240,14 +240,11 @@
                     <div class="flex flex-wrap justify-between items-center gap-2 mb-2.5">
                         <h2 class="text-sm font-bold text-gray-800 flex items-center gap-2">
                             <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">3</span>
-                            계절별 사진 등록 및 AI 겨울 애니메이션 변환
+                            계절별 사진 등록
                         </h2>
                         <div class="flex flex-wrap items-center gap-1.5">
-                            <button onclick="generateWinterAI()" id="header-ai-winter-btn" class="px-2.5 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-lg shadow-xs transition flex items-center gap-1">
-                                <i class="fa-solid fa-wand-magic-sparkles"></i> AI 겨울 애니메이션 생성
-                            </button>
                             <button onclick="triggerBatchUpload()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs transition flex items-center gap-1.5">
-                                <i class="fa-solid fa-images"></i> 사진 일괄 등록 (3장=겨울 자동생성)
+                                <i class="fa-solid fa-images"></i> 사진 일괄 등록 (최대 4장)
                             </button>
                         </div>
                     </div>
@@ -383,13 +380,11 @@
             cardsPerPage: 4, // A4 1페이지당 인쇄 장수 (4장 또는 2장)
             bgColor: '#ffffff',
             textColor: '#1f2937',
-            isGeneratingWinter: false, // AI 겨울 변환 진행 상태
-            winterSourceIndex: null,   // AI 변환에 사용된 원본 계절 인덱스
             slots: [
                 { id: 0, season: 'SPRING · 봄', icon: '🌸', image: null, scale: 1, posX: 50, posY: 50, fitMode: 'cover' },
                 { id: 1, season: 'SUMMER · 여름', icon: '🌿', image: null, scale: 1, posX: 50, posY: 50, fitMode: 'cover' },
                 { id: 2, season: 'AUTUMN · 가을', icon: '🍁', image: null, scale: 1, posX: 50, posY: 50, fitMode: 'cover' },
-                { id: 3, season: 'WINTER · 겨울', icon: '❄️', image: null, scale: 1, posX: 50, posY: 50, fitMode: 'cover', isAI: false }
+                { id: 3, season: 'WINTER · 겨울', icon: '❄️', image: null, scale: 1, posX: 50, posY: 50, fitMode: 'cover' }
             ]
         };
 
@@ -531,7 +526,7 @@
             });
         }
 
-        // 개별 사진 업로드 처리 (봄·여름·가을 3장이 모두 차면 겨울 자동 생성)
+        // 개별 사진 업로드 처리
         async function handleImageUpload(event, slotIdx) {
             const file = event.target.files?.[0];
             if (!file) return;
@@ -542,23 +537,17 @@
                 state.slots[slotIdx].posX = 50;
                 state.slots[slotIdx].posY = 50;
                 state.slots[slotIdx].fitMode = 'cover';
-                if (slotIdx === 3) state.slots[3].isAI = false;
 
                 renderControls();
                 renderPreviewSlots();
-
-                // 봄(0)·여름(1)·가을(2)이 모두 등록되었고 겨울(3)이 비어 있으면 자동 겨울 변환
-                if (slotIdx < 3 && state.slots[0].image && state.slots[1].image && state.slots[2].image && !state.slots[3].image) {
-                    showToast('봄·여름·가을 사진이 모두 등록되어 겨울 애니메이션을 자동 생성합니다!');
-                    await generateWinterAI(2);
-                }
+                showToast(`${state.slots[slotIdx].season} 사진이 등록되었습니다.`);
             } catch (err) {
                 showToast('사진을 불러오는 중 오류가 발생했습니다.');
             }
             event.target.value = '';
         }
 
-        // 사진 일괄 등록 처리 (3장 등록 시 겨울 자동 생성)
+        // 사진 일괄 등록 처리
         async function handleBatchUpload(event) {
             const files = Array.from(event.target.files || []).slice(0, 4);
             if (!files.length) return;
@@ -571,265 +560,14 @@
                     state.slots[i].posX = 50;
                     state.slots[i].posY = 50;
                     state.slots[i].fitMode = 'cover';
-                    if (i === 3) state.slots[3].isAI = false;
                 }
                 renderControls();
                 renderPreviewSlots();
-
-                if (files.length === 3) {
-                    showToast('사진 3장이 등록되었습니다! 가을 사진을 바탕으로 겨울 애니메이션을 자동 생성합니다.');
-                    await generateWinterAI(2);
-                } else {
-                    showToast(`총 ${files.length}장의 사진이 일괄 등록되었습니다.`);
-                }
+                showToast(`총 ${files.length}장의 사진이 일괄 등록되었습니다.`);
             } catch (err) {
                 showToast('사진 일괄 등록 중 오류가 발생했습니다.');
             }
             event.target.value = '';
-        }
-
-        // 겨울 애니메이션 생성 함수 (진짜 AI 이미지 변환 1순위 호출 -> 실패 시에만 자체 그래픽 예비 작동)
-        async function generateWinterAI(sourceIdx = null) {
-            if (state.isGeneratingWinter) return;
-
-            let targetIdx = sourceIdx;
-            if (targetIdx === null || !state.slots[targetIdx]?.image) {
-                if (state.slots[2].image) targetIdx = 2;
-                else if (state.slots[1].image) targetIdx = 1;
-                else if (state.slots[0].image) targetIdx = 0;
-                else {
-                    showToast('먼저 봄, 여름, 가을 중 최소 한 장의 사진을 등록해 주세요!');
-                    return;
-                }
-            }
-
-            state.isGeneratingWinter = true;
-            state.winterSourceIndex = targetIdx;
-            const btn = document.getElementById('header-ai-winter-btn');
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> AI 겨울 애니메이션 변환 중...';
-            }
-
-            try {
-                const sourceDataUrl = state.slots[targetIdx].image;
-                const base64Data = sourceDataUrl.split(',')[1];
-                const mimeType = sourceDataUrl.substring(sourceDataUrl.indexOf(':') + 1, sourceDataUrl.indexOf(';')) || 'image/jpeg';
-
-                const promptText = "Transform this photo into a cute, high-quality Japanese anime style illustration with a cozy winter theme. Keep the exact faces, expressions, and poses of the people from the original photo. Change the background to a magical snowy winter scene with gently falling snowflakes and a beautifully decorated sparkling Christmas tree with warm glowing lights. Dress them slightly warmer for winter (like cozy scarves or knitwear) if it fits naturally. Vibrant, clean anime line art and soft lighting.";
-
-                const apiKey = "";
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${apiKey}`;
-
-                const payload = {
-                    contents: [{
-                        role: 'user',
-                        parts: [
-                            { text: promptText },
-                            {
-                                inlineData: {
-                                    mimeType: mimeType,
-                                    data: base64Data
-                                }
-                            }
-                        ]
-                    }],
-                    generationConfig: {
-                        responseModalities: ['IMAGE']
-                    }
-                };
-
-                const response = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    const errJson = await response.json().catch(() => ({}));
-                    const errMsg = errJson.error?.message || `HTTP ${response.status}`;
-                    throw new Error(errMsg);
-                }
-
-                const result = await response.json();
-                const imagePart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-
-                if (imagePart && imagePart.inlineData?.data) {
-                    const outMime = imagePart.inlineData.mimeType || 'image/png';
-                    state.slots[3].image = `data:${outMime};base64,${imagePart.inlineData.data}`;
-                    state.slots[3].scale = 1;
-                    state.slots[3].posX = 50;
-                    state.slots[3].posY = 50;
-                    state.slots[3].fitMode = 'cover';
-                    state.slots[3].isAI = true;
-
-                    renderControls();
-                    renderPreviewSlots();
-                    showToast('AI 겨울 애니메이션 변환이 완료되었습니다! ❄️🎄');
-                    return;
-                } else {
-                    throw new Error('AI 응답에 이미지가 포함되지 않았습니다.');
-                }
-            } catch (err) {
-                console.warn('AI 이미지 변환 실패, 예비 효과로 전환:', err.message);
-                const fallbackUrl = await createLocalWinterEffect(state.slots[targetIdx].image);
-                state.slots[3].image = fallbackUrl;
-                state.slots[3].scale = 1;
-                state.slots[3].posX = 50;
-                state.slots[3].posY = 50;
-                state.slots[3].fitMode = 'cover';
-                state.slots[3].isAI = true;
-
-                renderControls();
-                renderPreviewSlots();
-                showToast(`AI 권한 제한(${err.message})으로 기본 겨울 효과가 대신 적용되었습니다.`);
-            } finally {
-                state.isGeneratingWinter = false;
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> AI 겨울 애니메이션 생성';
-                }
-            }
-        }
-
-        // 자체 Canvas 그래픽 겨울 애니메이션 효과 (일러스트 톤 + 윤곽선 + 눈송이 + 반짝이는 트리)
-        function createLocalWinterEffect(dataUrl) {
-            return new Promise((resolve, reject) => {
-                const img = new Image();
-                img.onload = () => {
-                    const w = img.width;
-                    const h = img.height;
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w;
-                    canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-
-                    // 1. 애니메이션화: 화사한 색감 보정 후 부드럽게 그리기
-                    ctx.filter = 'brightness(1.1) contrast(1.18) saturate(1.22)';
-                    ctx.drawImage(img, 0, 0, w, h);
-                    ctx.filter = 'none';
-
-                    // 2. 색상 단계 단순화(Posterize)로 셀 애니메이션 / 일러스트 느낌 연출
-                    const imageData = ctx.getImageData(0, 0, w, h);
-                    const data = imageData.data;
-                    const levels = 7; // 색상 단계 수 (작을수록 만화/애니메이션 느낌 강함)
-                    const step = 255 / (levels - 1);
-
-                    // 밝기 배열 저장 (윤곽선 검출용)
-                    const lum = new Float32Array(w * h);
-                    for (let i = 0; i < data.length; i += 4) {
-                        const r = data[i];
-                        const g = data[i + 1];
-                        const b = data[i + 2];
-                        lum[i / 4] = 0.299 * r + 0.587 * g + 0.114 * b;
-
-                        // 색상 단순화 + 은은한 겨울 블루·핑크 파스텔 톤 가미
-                        data[i] = Math.min(255, Math.round(r / step) * step * 0.96 + 8);
-                        data[i + 1] = Math.min(255, Math.round(g / step) * step * 0.98 + 10);
-                        data[i + 2] = Math.min(255, Math.round(b / step) * step * 1.05 + 16);
-                    }
-
-                    // 3. 간이 윤곽선(Edge) 강조로 애니메이션 선화 느낌 추가
-                    const threshold = 28;
-                    for (let y = 1; y < h - 1; y++) {
-                        for (let x = 1; x < w - 1; x++) {
-                            const idx = y * w + x;
-                            const gx = Math.abs(lum[idx + 1] - lum[idx - 1]);
-                            const gy = Math.abs(lum[idx + w] - lum[idx - w]);
-                            if (gx + gy > threshold) {
-                                const p = idx * 4;
-                                data[p] = Math.max(0, data[p] * 0.45);
-                                data[p + 1] = Math.max(0, data[p + 1] * 0.48);
-                                data[p + 2] = Math.max(0, data[p + 2] * 0.58);
-                            }
-                        }
-                    }
-                    ctx.putImageData(imageData, 0, 0);
-
-                    // 4. 포근한 겨울 파스텔 그라데이션 & 빛망울(보케) 효과
-                    const grad = ctx.createLinearGradient(0, 0, 0, h);
-                    grad.addColorStop(0, 'rgba(186, 230, 253, 0.22)');
-                    grad.addColorStop(1, 'rgba(255, 241, 242, 0.14)');
-                    ctx.fillStyle = grad;
-                    ctx.fillRect(0, 0, w, h);
-
-                    // 은은한 겨울 빛망울
-                    for (let i = 0; i < 10; i++) {
-                        const bx = Math.random() * w;
-                        const by = Math.random() * h * 0.65;
-                        const br = Math.random() * (w * 0.06) + 12;
-                        const bGrad = ctx.createRadialGradient(bx, by, 1, bx, by, br);
-                        bGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-                        bGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                        ctx.fillStyle = bGrad;
-                        ctx.beginPath();
-                        ctx.arc(bx, by, br, 0, Math.PI * 2);
-                        ctx.fill();
-                    }
-
-                    // 5. 눈송이 그리기
-                    const snowCount = Math.max(45, Math.floor((w * h) / 5500));
-                    for (let i = 0; i < snowCount; i++) {
-                        const x = Math.random() * w;
-                        const y = Math.random() * h;
-                        const r = Math.random() * (w * 0.009) + 1.5;
-                        ctx.beginPath();
-                        ctx.arc(x, y, r, 0, Math.PI * 2);
-                        ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + Math.random() * 0.48})`;
-                        ctx.fill();
-                    }
-
-                    // 6. 우측 하단에 반짝이는 미니 겨울 트리 장식
-                    const treeX = w * 0.85;
-                    const treeBaseY = h * 0.96;
-                    const treeH = h * 0.24;
-                    const treeW = treeH * 0.65;
-
-                    // 기둥
-                    ctx.fillStyle = '#5c3a21';
-                    ctx.fillRect(treeX - treeW * 0.1, treeBaseY - treeH * 0.15, treeW * 0.2, treeH * 0.15);
-
-                    // 트리 잎 3단 (애니메이션 테두리 포함)
-                    ctx.fillStyle = '#15803d';
-                    ctx.strokeStyle = '#052e16';
-                    ctx.lineWidth = Math.max(1.5, w * 0.003);
-                    for (let layer = 0; layer < 3; layer++) {
-                        const layerTop = treeBaseY - treeH * (0.45 + layer * 0.24);
-                        const layerBot = treeBaseY - treeH * (0.14 + layer * 0.22);
-                        const halfW = treeW * (0.5 - layer * 0.12);
-                        ctx.beginPath();
-                        ctx.moveTo(treeX, layerTop);
-                        ctx.lineTo(treeX - halfW, layerBot);
-                        ctx.lineTo(treeX + halfW, layerBot);
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
-                    }
-
-                    // 별 장식
-                    ctx.fillStyle = '#facc15';
-                    ctx.beginPath();
-                    ctx.arc(treeX, treeBaseY - treeH * 0.95, Math.max(4, treeW * 0.09), 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.strokeStyle = '#ca8a04';
-                    ctx.stroke();
-
-                    // 트리 전구 불빛
-                    const lightColors = ['#fef08a', '#fca5a5', '#93c5fd', '#ffffff'];
-                    for (let i = 0; i < 8; i++) {
-                        const ly = treeBaseY - treeH * (0.25 + (i % 4) * 0.16);
-                        const lx = treeX + ((i % 2 === 0 ? -1 : 1) * treeW * (0.12 + Math.random() * 0.18));
-                        ctx.beginPath();
-                        ctx.arc(lx, ly, Math.max(2.5, treeW * 0.05), 0, Math.PI * 2);
-                        ctx.fillStyle = lightColors[i % lightColors.length];
-                        ctx.fill();
-                    }
-
-                    resolve(canvas.toDataURL('image/jpeg', 0.88));
-                };
-                img.onerror = () => reject(new Error('이미지 로드 실패'));
-                img.src = dataUrl;
-            });
         }
 
         // 컨트롤 카드 렌더링
@@ -840,7 +578,6 @@
 
             for (let i = 0; i < state.cutMode; i++) {
                 const slot = state.slots[i];
-                const isWinter = i === 3;
                 const card = document.createElement('div');
                 card.className = "bg-gray-50 p-3 rounded-xl border border-gray-200 space-y-2";
 
@@ -856,12 +593,6 @@
                             ${slot.image ? '사진 변경' : '사진 등록'}
                         </button>
                     </div>
-                    ${isWinter ? `
-                    <div class="flex flex-wrap gap-1 pt-1">
-                        <button onclick="generateWinterAI(0)" class="text-[10px] px-1.5 py-0.5 bg-sky-100 hover:bg-sky-200 text-sky-800 rounded font-semibold">봄→겨울</button>
-                        <button onclick="generateWinterAI(1)" class="text-[10px] px-1.5 py-0.5 bg-sky-100 hover:bg-sky-200 text-sky-800 rounded font-semibold">여름→겨울</button>
-                        <button onclick="generateWinterAI(2)" class="text-[10px] px-1.5 py-0.5 bg-sky-100 hover:bg-sky-200 text-sky-800 rounded font-semibold">가을→겨울</button>
-                    </div>` : ''}
                     ${slot.image ? `
                     <div class="space-y-1 pt-1 border-t border-gray-200/70">
                         <div class="flex items-center gap-2 text-[10px] text-gray-500">

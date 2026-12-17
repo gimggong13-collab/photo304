@@ -698,7 +698,25 @@
                 showToast("❄️ 겨울 애니메이션 사진이 멋지게 완성되었습니다!");
             } catch (err) {
                 console.error("Winter AI Generation Error:", err);
-                showToast(`겨울 이미지 변환 실패 (${err.message || "일시적 오류"}). 잠시 후 다시 시도해 주세요.`);
+                const errMsg = err.message || "";
+
+                // 권한 제한(Permission denied) 등으로 AI API 호출이 막힌 경우 로컬 Canvas 겨울 효과로 자동 전환
+                if (errMsg.toLowerCase().includes("permission") || errMsg.includes("403") || errMsg.toLowerCase().includes("denied")) {
+                    try {
+                        const fallbackUrl = await createLocalWinterEffect(sourceDataUrl);
+                        state.slots[3].image = fallbackUrl;
+                        state.slots[3].scale = 1;
+                        state.slots[3].posX = 50;
+                        state.slots[3].posY = 50;
+                        state.slots[3].fitMode = 'cover';
+                        state.slots[3].isAI = true;
+                        showToast("❄️ 현재 환경의 AI 권한 제한으로, 겨울 눈송이와 트리 효과가 담긴 겨울 컷을 자체 생성했습니다!");
+                    } catch (canvasErr) {
+                        showToast(`겨울 이미지 변환 실패 (${errMsg || "일시적 오류"}).`);
+                    }
+                } else {
+                    showToast(`겨울 이미지 변환 실패 (${errMsg || "일시적 오류"}). 잠시 후 다시 시도해 주세요.`);
+                }
             } finally {
                 state.isGeneratingWinter = false;
                 updateAIButtonsState(false);
@@ -707,143 +725,95 @@
             }
         }
 
-        function updateAIButtonsState(isLoading) {
-            const headerBtn = document.getElementById('header-ai-winter-btn');
-            if (!headerBtn) return;
-            if (isLoading) {
-                headerBtn.disabled = true;
-                headerBtn.classList.add('opacity-60', 'cursor-not-allowed');
-                headerBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> AI 겨울 그리는 중...`;
-            } else {
-                headerBtn.disabled = false;
-                headerBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-                headerBtn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> AI 겨울 애니메이션 생성`;
-            }
-        }
+        // AI API 권한 제한 시 브라우저 Canvas로 눈송이와 트리가 담긴 겨울 감성 사진 생성 (오프라인 완벽 지원)
+        function createLocalWinterEffect(sourceDataUrl) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    const ctx = canvas.getContext('2d');
 
-        // 사진 채우기 방식 전환
-        function toggleFitMode(idx) {
-            state.slots[idx].fitMode = state.slots[idx].fitMode === 'cover' ? 'contain' : 'cover';
-            renderControls();
-            renderPreviewSlots();
-        }
+                    // 1. 원본 이미지 그리기 (살짝 차분하고 포근한 겨울 톤 필터)
+                    ctx.filter = 'brightness(1.06) contrast(1.04) saturate(0.88)';
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    ctx.filter = 'none';
 
-        // 개별 사진 위치/크기 초기화
-        function resetSlotTransform(idx) {
-            state.slots[idx].scale = 1;
-            state.slots[idx].posX = 50;
-            state.slots[idx].posY = 50;
-            renderControls();
-            renderPreviewSlots();
-        }
+                    // 2. 은은한 겨울 푸른빛·따뜻한 그라데이션 오버레이
+                    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                    grad.addColorStop(0, 'rgba(186, 230, 253, 0.28)');
+                    grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.08)');
+                    grad.addColorStop(1, 'rgba(224, 242, 254, 0.35)');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // 왼쪽 편집 컨트롤 카드 렌더링
-        function renderControls() {
-            const container = document.getElementById('photo-controls-container');
-            container.innerHTML = '';
+                    // 3. 우측 하단에 반짝이는 미니 크리스마스 트리 일러스트 추가
+                    const treeX = canvas.width * 0.84;
+                    const treeBaseY = canvas.height * 0.94;
+                    const treeScale = Math.min(canvas.width, canvas.height) / 360;
 
-            const activeSlots = state.slots.slice(0, state.cutMode);
+                    ctx.save();
+                    ctx.translate(treeX, treeBaseY);
+                    ctx.scale(treeScale, treeScale);
 
-            activeSlots.forEach((slot, idx) => {
-                const card = document.createElement('div');
-                const isWinterSlot = idx === 3;
-                card.className = `p-3 rounded-xl border flex flex-col gap-2 ${
-                    isWinterSlot ? 'bg-sky-50/70 border-sky-200' : 'bg-gray-50 border-gray-200'
-                }`;
+                    // 트리 기둥
+                    ctx.fillStyle = '#78350f';
+                    ctx.fillRect(-7, -14, 14, 18);
 
-                // 겨울 슬롯 전용 AI 변환 바 HTML
-                const winterAIBar = isWinterSlot ? `
-                    <div class="flex flex-wrap items-center justify-between gap-1.5 bg-white/90 px-2.5 py-1.5 rounded-lg border border-sky-200">
-                        <span class="text-[10px] font-bold text-sky-700 flex items-center gap-1">
-                            <i class="fa-solid fa-snowflake"></i> AI 겨울 애니 변환
-                        </span>
-                        <div class="flex items-center gap-1">
-                            ${[0, 1, 2].map(sIdx => {
-                                const labels = ['봄', '여름', '가을'];
-                                const hasImg = !!state.slots[sIdx]?.image;
-                                return `<button onclick="generateWinterAI(${sIdx})" ${(!hasImg || state.isGeneratingWinter) ? 'disabled' : ''} 
-                                    class="px-1.5 py-0.5 text-[10px] font-bold rounded transition ${
-                                        hasImg 
-                                            ? 'bg-sky-500 hover:bg-sky-600 text-white shadow-2xs' 
-                                            : 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                                    }" title="${hasImg ? labels[sIdx] + ' 사진으로 겨울 애니메이션 생성' : labels[sIdx] + ' 사진이 먼저 필요합니다'}">
-                                    ${labels[sIdx]}→겨울
-                                </button>`;
-                            }).join('')}
-                        </div>
-                    </div>
-                ` : '';
+                    // 트리 잎 3단
+                    const drawLayer = (y, w, h, color) => {
+                        ctx.beginPath();
+                        ctx.moveTo(0, y - h);
+                        ctx.lineTo(-w, y);
+                        ctx.lineTo(w, y);
+                        ctx.closePath();
+                        ctx.fillStyle = color;
+                        ctx.fill();
+                    };
+                    drawLayer(-12, 42, 42, '#15803d');
+                    drawLayer(-36, 34, 38, '#16a34a');
+                    drawLayer(-58, 24, 32, '#22c55e');
 
-                card.innerHTML = `
-                    <div class="flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 flex-1">
-                            <span class="text-sm">${slot.icon}</span>
-                            <input type="text" value="${slot.season}" oninput="updateSeasonLabel(${idx}, this.value)"
-                                class="w-full text-xs font-bold bg-white border border-gray-300 rounded px-2 py-1 focus:outline-none focus:border-indigo-500">
-                        </div>
-                        <button onclick="triggerUpload(${idx})" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg transition shrink-0 flex items-center gap-1">
-                            <i class="fa-solid fa-upload"></i> ${slot.image ? '변경' : '사진'}
-                        </button>
-                    </div>
-                    ${winterAIBar}
-                    
-                    ${(isWinterSlot && state.isGeneratingWinter) ? `
-                    <div class="h-20 bg-sky-100/80 border border-sky-300 rounded-lg flex flex-col items-center justify-center text-sky-700 gap-1.5 animate-pulse">
-                        <i class="fa-solid fa-wand-magic-sparkles fa-bounce text-base"></i>
-                        <span class="text-[11px] font-bold">AI가 겨울 애니메이션으로 변환 중...</span>
-                    </div>
-                    ` : slot.image ? `
-                    <div class="space-y-1.5 pt-1.5 border-t border-gray-200">
-                        <div class="flex items-center justify-between gap-1">
-                            <button onclick="toggleFitMode(${idx})" class="text-[10px] px-2 py-0.5 rounded bg-white border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">
-                                ${slot.fitMode === 'cover' ? '🔲 꽉 채우기' : '🖼️ 원본 전체 보기'}
-                            </button>
-                            <div class="flex items-center gap-2">
-                                ${slot.isAI ? '<span class="text-[9px] font-bold text-sky-600 bg-sky-100 px-1.5 py-0.5 rounded">AI 애니</span>' : ''}
-                                <button onclick="resetSlotTransform(${idx})" class="text-[10px] text-gray-400 hover:text-indigo-600 underline">
-                                    초기화
-                                </button>
-                            </div>
-                        </div>
+                    // 트리 별
+                    ctx.fillStyle = '#facc15';
+                    ctx.shadowColor = '#fef08a';
+                    ctx.shadowBlur = 10;
+                    ctx.beginPath();
+                    ctx.arc(0, -92, 6, 0, Math.PI * 2);
+                    ctx.fill();
 
-                        <div>
-                            <div class="flex items-center justify-between text-[10px] text-gray-500">
-                                <span>크기 조절</span>
-                                <span id="scale-val-${idx}">${Math.round(slot.scale * 100)}%</span>
-                            </div>
-                            <input type="range" min="0.6" max="2.2" step="0.05" value="${slot.scale}" 
-                                oninput="updateImageTransform(${idx}, 'scale', this.value)"
-                                class="w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-indigo-600">
-                        </div>
-                        
-                        <div class="grid grid-cols-2 gap-2">
-                            <div>
-                                <div class="flex items-center justify-between text-[10px] text-gray-500">
-                                    <span>좌우</span>
-                                    <span id="posx-val-${idx}">${slot.posX}%</span>
-                                </div>
-                                <input type="range" min="0" max="100" step="1" value="${slot.posX}" 
-                                    oninput="updateImageTransform(${idx}, 'posX', this.value)"
-                                    class="w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-indigo-600">
-                            </div>
-                            <div>
-                                <div class="flex items-center justify-between text-[10px] text-gray-500">
-                                    <span>상하</span>
-                                    <span id="posy-val-${idx}">${slot.posY}%</span>
-                                </div>
-                                <input type="range" min="0" max="100" step="1" value="${slot.posY}" 
-                                    oninput="updateImageTransform(${idx}, 'posY', this.value)"
-                                    class="w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-indigo-600">
-                            </div>
-                        </div>
-                    </div>
-                    ` : `
-                    <div onclick="triggerUpload(${idx})" class="h-12 border border-dashed border-gray-300 rounded-lg flex items-center justify-center text-xs text-gray-400 hover:bg-gray-100 hover:text-indigo-500 cursor-pointer transition">
-                        + 클릭해 ${idx + 1}번째 사진 선택
-                    </div>
-                    `}
-                `;
-                container.appendChild(card);
+                    // 따뜻한 전구 오너먼트
+                    const ornaments = [
+                        [-14, -22, '#ef4444'], [12, -19, '#facc15'], [0, -30, '#38bdf8'],
+                        [-12, -44, '#facc15'], [10, -42, '#f43f5e'], [0, -64, '#fde047']
+                    ];
+                    ornaments.forEach(([ox, oy, color]) => {
+                        ctx.fillStyle = color;
+                        ctx.shadowColor = color;
+                        ctx.shadowBlur = 6;
+                        ctx.beginPath();
+                        ctx.arc(ox, oy, 3.5, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                    ctx.restore();
+
+                    // 4. 하늘에서 흩날리는 눈송이 그리기
+                    const snowCount = Math.floor((canvas.width * canvas.height) / 3800);
+                    for (let i = 0; i < snowCount; i++) {
+                        const sx = Math.random() * canvas.width;
+                        const sy = Math.random() * canvas.height;
+                        const sr = Math.random() * (3.5 * treeScale) + 1.2;
+                        ctx.beginPath();
+                        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                        ctx.fillStyle = `rgba(255, 255, 255, ${Math.random() * 0.65 + 0.3})`;
+                        ctx.fill();
+                    }
+
+                    resolve(canvas.toDataURL('image/jpeg', 0.9));
+                };
+                img.onerror = reject;
+                img.src = sourceDataUrl;
             });
         }
 
